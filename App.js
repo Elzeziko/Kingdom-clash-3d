@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { View, Text, StyleSheet, Pressable, PanResponder, Animated, useWindowDimensions } from "react-native";
+import { View, Text, StyleSheet, Pressable, PanResponder, Animated, AppState, BackHandler, useWindowDimensions } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { GLView } from "expo-gl";
 import * as THREE from "three";
@@ -19,6 +19,12 @@ const SIGNS = {
   "×": [[0, 0, .45, .09, Math.PI / 4], [0, 0, .45, .09, -Math.PI / 4]],
 };
 
+const SKINS = [[0x2463c9, 1], [0x1f9d62, 3], [0x7b3fc4, 5], [0xe08a1e, 8]]; // [اللون, المرحلة اللي كيتحل فيها]
+const X = {
+  ar: { how: "كيفاش تلعب", help: "اسحب بصبعك يمين ويسار.\nالبوابة الخضرا كتزيد الجيش والحمرا كتنقصو.\nوصل للقلعة بجيش قد الزعيم أو كثر.", color: "لون الجيش", best: "أحسن جيش", wins: "انتصارات", pause: "توقفنا", resume: "كمل", again: "عاود من الأول", home: "الرئيسية" },
+  en: { how: "How to play", help: "Swipe left and right.\nGreen gates grow your army, red gates shrink it.\nReach the castle with at least as many as the boss.", color: "Army colour", best: "Best army", wins: "Wins", pause: "Paused", resume: "Resume", again: "Restart", home: "Home" },
+  fr: { how: "Comment jouer", help: "Glissez à gauche et à droite.\nLes portes vertes agrandissent l’armée, les rouges la réduisent.\nArrivez au château au moins aussi nombreux que le chef.", color: "Couleur", best: "Record", wins: "Victoires", pause: "Pause", resume: "Reprendre", again: "Recommencer", home: "Accueil" },
+};
 const T = {
   ar: { play: "ابدأ ▶", next: "المرحلة التالية ▶", retry: "عاود ↻", load: "كيتحمل...", win: "انتصار!", lose: "خسرتي", level: "المرحلة", army: "جيشك", boss: "الزعيم", tip: "اسحب واختار أحسن بوابة، واهزم الزعيم.", settings: "الإعدادات", sound: "المؤثرات", music: "الموسيقى", lang: "اللغة: العربية", close: "رجوع" },
   en: { play: "Play ▶", next: "Next level ▶", retry: "Retry ↻", load: "Loading...", win: "Victory!", lose: "Defeat", level: "Level", army: "Army", boss: "Boss", tip: "Swipe, pick the best gate and beat the boss.", settings: "Settings", sound: "Sound effects", music: "Music", lang: "Language: English", close: "Back" },
@@ -26,7 +32,7 @@ const T = {
 };
 const FILES = { good: require("./assets/good.wav"), bad: require("./assets/bad.wav"), win: require("./assets/win.wav"), lose: require("./assets/lose.wav"), music: require("./assets/music.wav") };
 const load = () => {
-  const d = { level: 1, sound: true, music: true, lang: "ar" };
+  const d = { level: 1, best: 0, wins: 0, skin: 0, sound: true, music: true, lang: "ar" };
   try {
     const f = new File(Paths.document, "save.json");
     return f.exists ? { ...d, ...JSON.parse(f.textSync()) } : d;
@@ -62,7 +68,11 @@ export default function App() {
   cfgRef.current = cfg;
   const audio = useRef({});
   const [ready, setReady] = useState(false);
-  const [options, setOptions] = useState(false);
+  const [screen, setScreen] = useState("main");
+  const [pick, setPick] = useState(cfg.level);
+  const [paused, setPaused] = useState(false);
+  const pausedRef = useRef(false);
+  const pause = (v) => { pausedRef.current = v; setPaused(v); };
   const [pop, setPop] = useState(null);
   const popAnim = useRef(new Animated.Value(0)).current;
   const panelAnim = useRef(new Animated.Value(0)).current;
@@ -97,17 +107,39 @@ export default function App() {
   useEffect(() => {
     if (ui.state === "play") return;
     if (ui.state !== "menu") play(ui.state === "won" ? "win" : "lose");
-    if (ui.state === "won") change({ level: ui.level + 1 });
+    if (ui.state === "won") {
+      change({ level: Math.max(cfg.level, ui.level + 1), wins: cfg.wins + 1, best: Math.max(cfg.best, ui.count) });
+      setPick(ui.level + 1);
+    }
     panelAnim.setValue(0);
     Animated.spring(panelAnim, { toValue: 1, friction: 5, useNativeDriver: true }).start();
   }, [ui.state]);
 
   const start = (level) => {
     if (!world.current) return;
+    pause(false); setPop(null); setScreen("main");
     Object.assign(game.current, { state: "play", x: 0, target: 0, dist: 0, count: 1, level, data: makeLevel(level) });
     world.current.build(game.current.data);
     sync();
   };
+
+  const home = () => {
+    pause(false); setPop(null); setScreen("main");
+    Object.assign(game.current, { state: "menu", x: 0, target: 0, dist: 0, count: 1, data: null });
+    world.current?.clear();
+    sync();
+  };
+  useEffect(() => {
+    const app = AppState.addEventListener("change", (v) => { if (v !== "active" && game.current.state === "play") pause(true); });
+    const back = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (game.current.state === "play") pause(!pausedRef.current);
+      else if (game.current.state !== "menu") home();
+      else return false;
+      return true;
+    });
+    return () => { app.remove(); back.remove(); };
+  }, []);
+  useEffect(() => { world.current?.skin(cfg.skin); }, [cfg.skin, ready]);
 
   const pan = useRef(null);
   if (!pan.current) {
@@ -163,6 +195,8 @@ export default function App() {
         [B(0.09, 0.42, 0.1), color, -0.26, 0.66, 0], [B(0.09, 0.42, 0.1), color, 0.26, 0.66, 0],
         [C(0.21, 0.21, 0.06), 0xb9c2cc, -0.32, 0.66, -0.08, Math.PI / 2], [S(0.06), 0xe2b23c, -0.32, 0.66, -0.13],
         [C(0.025, 0.025, 1.3), 0x7a4a24, 0.33, 0.85, -0.05], [C(0, 0.07, 0.22), 0xdfe6ee, 0.33, 1.6, -0.05],
+        [B(0.36, 0.56, 0.04), 0xc22f3d, 0, 0.64, 0.21, -0.15], [S(0.075), 0xffd54a, 0, 1.36, 0.08],
+        [S(0.09), 0xe2b23c, -0.24, 0.9, 0], [S(0.09), 0xe2b23c, 0.24, 0.9, 0],
       ]);
       const leg = merge([[B(0.11, 0.4, 0.12), 0x3b3f4a, 0, -0.2, 0], [B(0.13, 0.1, 0.2), 0x241810, 0, -0.4, -0.03]]);
       const blue = body(0x2463c9), red = body(0xa5222c);
@@ -178,21 +212,36 @@ export default function App() {
         return s;
       };
 
-      mesh(scene, box, 0x6f9a4a, [0, -0.4, -42], [40, 0.3, 130]);
-      mesh(scene, box, 0x8d8a84, [0, -0.2, -42], [6.4, 0.12, 130]);
-      for (const side of [-1, 1]) mesh(scene, box, 0xd9d2c0, [side * 3.35, -0.1, -42], [0.3, 0.3, 130]);
+      mesh(scene, box, 0x6aa84f, [0, -0.4, -42], [40, 0.3, 130]);
+      mesh(scene, box, 0xb9a58a, [0, -0.2, -42], [6.4, 0.12, 130]);
+      for (const side of [-1, 1]) {
+        mesh(scene, box, 0x3fa7d6, [side * 10.5, -0.23, -42], [3, 0.04, 130]);
+        mesh(scene, box, 0xd8c48f, [side * 4, -0.23, -42], [0.8, 0.04, 130]);
+      }
+      const stones = merge(Array.from({ length: 16 }, (_, i) => [B(1.45, 0.04, 0.92), [0xc9b79b, 0xbda98b, 0xd2c2a8][(i * 7) % 3],
+        -2.25 + (i % 4) * 1.5 + (Math.floor(i / 4) % 2) * 0.12, -0.13, -Math.floor(i / 4)]));
+      const curb = merge([0, 1, 2, 3].map((i) => [B(0.34, 0.34, 0.98), i % 2 ? 0xf4ead5 : 0xb8433d, 0, 0, -i]));
       const pine = merge([[C(0.18, 0.25, 1), 0x6b4426, 0, 0.5, 0], [C(0, 1.1, 1.6), 0x2f6b3a, 0, 1.6, 0], [C(0, 0.85, 1.4), 0x3b8147, 0, 2.4, 0]]);
-      const rock = merge([[new THREE.DodecahedronGeometry(0.7), 0x8b8f94, 0, 0.1, 0]]);
+      const oak = merge([[C(0.16, 0.24, 1.2), 0x6b4426, 0, 0.6, 0], [S(0.9), 0x4f9a43, 0, 1.7, 0], [S(0.6), 0x68b352, 0.4, 2.3, 0]]);
+      const bush = merge([[S(0.35), 0x4c9141, 0, 0.1, 0], [S(0.25), 0x63aa4e, 0.3, 0.05, 0.1], [S(0.09), 0xff7aa8, -0.1, 0.45, 0.15], [S(0.09), 0xffe066, 0.25, 0.32, 0.25]]);
+      const lamp = merge([[C(0.05, 0.08, 1.7), 0x34384a, 0, 0.85, 0], [B(0.28, 0.32, 0.28), 0xffd978, 0, 1.85, 0], [C(0, 0.26, 0.2), 0x34384a, 0, 2.12, 0]]);
       const scenery = [];
+      const put = (geo, x, y, z, k = 1) => {
+        const m = new THREE.Mesh(geo, vmat);
+        m.position.set(x, y, z);
+        m.scale.setScalar(k);
+        scene.add(m);
+        scenery.push(m);
+      };
       for (let i = 0; i < 24; i++) {
+        const z = -i * 4;
+        put(stones, 0, 0, z);
         for (const side of [-1, 1]) {
-          const tree = new THREE.Mesh((i + side) % 4 ? pine : rock, vmat);
-          tree.position.set(side * (5 + (i % 3)), -0.25, -i * 4);
-          tree.scale.setScalar(0.8 + (i % 4) * 0.15);
-          scene.add(tree);
-          scenery.push(tree);
+          put(curb, side * 3.35, -0.1, z);
+          put(i % 2 ? pine : oak, side * (5.6 + (i % 3)), -0.25, z, 0.8 + (i % 4) * 0.12);
+          put(bush, side * 4.1, -0.2, z - 2);
+          if (i % 3 === 0) put(lamp, side * 3.75, -0.2, z);
         }
-        scenery.push(mesh(scene, box, 0xf2ead6, [0, -0.12, -i * 4], [0.12, 0.03, 1.6]));
       }
 
       const troops = Array.from({ length: MAX_TROOPS }, () => {
@@ -236,6 +285,10 @@ export default function App() {
               mesh(panel, ball, 0xe2b23c, [p, 2.75, 0], [0.2, 0.2, 0.2]);
             }
             mesh(panel, box, 0xe2b23c, [0, 2.55, 0], [2.9, 0.18, 0.2]);
+            mesh(panel, box, 0xe2b23c, [0, 0.27, 0], [2.9, 0.12, 0.16]);
+            mesh(panel, box, color, [0, 2.85, 0], [1.3, 0.4, 0.14]);
+            for (const p of [-0.45, 0, 0.45]) mesh(panel, cone, 0xffd54a, [p, p ? 3.22 : 3.32, 0], [0.18, p ? 0.34 : 0.54, 0.18]);
+            for (const p of [-1.42, 1.42]) mesh(panel, box, 0x8c8f9c, [p, 0.12, 0], [0.45, 0.3, 0.45]);
             group.add(panel);
           });
           level.add(group);
@@ -245,11 +298,16 @@ export default function App() {
         const line = new THREE.Group();
         for (let i = 0; i < 16; i++)
           for (let j = 0; j < 3; j++) mesh(line, box, (i + j) % 2 ? 0x111111 : 0xffffff, [-3 + i * 0.4, -0.11, j * 0.4], [0.4, 0.04, 0.4]);
+        mesh(line, box, 0xc22f3d, [0, -0.12, 2.2], [3, 0.03, 2]);
         for (const side of [-1, 1]) {
-          mesh(line, tube, 0xdddddd, [side * 3.4, 1.8, 0], [0.14, 3.8, 0.14]);
-          mesh(line, box, 0xd63c45, [side * 2.9, 3.3, 0], [0.9, 0.55, 0.05]);
+          mesh(line, box, 0x9aa1b3, [side * 3.5, 1.9, 0], [0.75, 4, 0.75]);
+          mesh(line, box, 0xe2b23c, [side * 3.5, 4, 0], [0.95, 0.22, 0.95]);
+          mesh(line, cone, 0xc22f3d, [side * 3.5, 4.55, 0], [0.6, 0.9, 0.6]);
+          mesh(line, ball, 0xffd54a, [side * 3.5, 5.15, 0], [0.18, 0.18, 0.18]);
         }
-        mesh(line, box, 0xe2b23c, [0, 3.75, 0], [6.8, 0.2, 0.2]);
+        for (let i = 0; i < 16; i++)
+          for (let j = 0; j < 2; j++) mesh(line, box, (i + j) % 2 ? 0x14182a : 0xffffff, [-3 + i * 0.4, 3.4 + j * 0.4, 0], [0.4, 0.4, 0.16]);
+        for (const y of [3.14, 4.06]) mesh(line, box, 0xe2b23c, [0, y, 0], [6.5, 0.12, 0.22]);
         level.add(line);
         objects.push({ group: line, at: data.end - 2 });
         const castle = new THREE.Group();
@@ -270,13 +328,19 @@ export default function App() {
         objects.push({ group: castle, at: data.end });
         world.current.enemy = enemy;
       };
-      world.current = { build, renderer };
+      const clear = () => { scene.remove(level); objects = []; fading = []; };
+      const skin = (i) => {
+        const geo = body(SKINS[i][0]);
+        troops.forEach((t) => { t.children[0].geometry = geo; });
+      };
+      world.current = { build, clear, skin, renderer };
+      skin(cfgRef.current.skin);
       if (game.current.data) build(game.current.data);
 
       let last = Date.now();
-      const frame = () => {         const g = game.current, now = Date.now(), dt = Math.min((now - last) / 1000, 0.05);
+      const frame = () => {         const g = game.current, now = Date.now(), dt = pausedRef.current ? 0 : Math.min((now - last) / 1000, 0.05);
         last = now;
-        if (g.state === "play") {
+        if (g.state === "play" && !pausedRef.current) {
           const before = g.dist;
           g.dist += SPEED * dt;
           g.x += (g.target - g.x) * Math.min(1, dt * 12);
@@ -288,7 +352,6 @@ export default function App() {
               g.count = apply(g.count, gate);
               const good = g.count >= old;
               fading.push({ panel: o.group.children[side], t: 0 });
-              o.group.children[1 - side].visible = false;
               burst = 0; burstX = side ? 1.6 : -1.6;
               play(good ? "good" : "bad");
               setPop({ text: gate.t + gate.v, good });
@@ -348,21 +411,43 @@ export default function App() {
 
   const { state, count, level, boss, progress } = ui;
   const t = T[cfg.lang];
-  const button = (label, onPress, color = "#1d8b55") => (
-    <Pressable style={[s.button, { backgroundColor: color }]} onPress={onPress}>
-      <Text style={s.text}>{label}</Text>
+  const x = X[cfg.lang];
+  const button = (label, onPress, color = "#22a05f", big) => (
+    <Pressable key={label} onPress={onPress} style={({ pressed }) => [s.button, { backgroundColor: color }, big && s.big, pressed && s.pressed]}>
+      <Text style={[s.text, big && { fontSize: 24 }]}>{label}</Text>
     </Pressable>
   );
+  const toggles = (
+    <View style={s.row}>
+      {button(cfg.sound ? "🔊" : "🔇", () => change({ sound: !cfg.sound }), "#3a5a94")}
+      {button(cfg.music ? "🎵" : "🔕", () => change({ music: !cfg.music }), "#3a5a94")}
+    </View>
+  );
+  const card = (color, title, children) => (
+    <View style={s.shade}>
+      <Animated.View style={[s.card, { borderColor: color, transform: [{ scale: panelAnim }] }]}>
+        <View style={[s.head, { backgroundColor: color }]}><Text style={s.title}>{title}</Text></View>
+        <View style={s.body}>{children}</View>
+      </Animated.View>
+    </View>
+  );
+  const stars = count >= boss * 1.5 ? 3 : count >= boss * 1.2 ? 2 : 1;
   return (
     <View style={s.root}>
       <StatusBar hidden />
       <GLView style={StyleSheet.absoluteFill} onContextCreate={create} />
       <View style={StyleSheet.absoluteFill} {...pan.current.panHandlers} />
-      <View style={s.hud} pointerEvents="none">
-        <Text style={s.stat}>⚔ {count}</Text>
-        <Text style={s.stat}>{t.level} {state === "menu" ? cfg.level : level} · {progress}%</Text>
-        <Text style={s.stat}>👑 {boss}</Text>
-      </View>
+      {state === "play" && (
+        <View style={s.hud} pointerEvents="box-none">
+          <Text style={s.pill}>⚔ {count}</Text>
+          <View style={s.levelBox}>
+            <Text style={s.text}>{t.level} {level}</Text>
+            <View style={s.track}><View style={[s.fill, { width: `${progress}%` }]} /></View>
+          </View>
+          <Text style={[s.pill, { borderColor: "#ff6b6b" }]}>👑 {boss}</Text>
+          <Pressable style={s.pill} onPress={() => pause(true)} hitSlop={10}><Text style={s.text}>⏸</Text></Pressable>
+        </View>
+      )}
       {pop && state === "play" && (
         <Animated.Text pointerEvents="none" style={[s.pop, { color: pop.good ? "#7dff9b" : "#ff6b6b",
           opacity: popAnim.interpolate({ inputRange: [0, 0.7, 1], outputRange: [1, 1, 0] }),
@@ -370,45 +455,105 @@ export default function App() {
           {pop.text}
         </Animated.Text>
       )}
-      {error && <Text style={s.error}>{error}</Text>}
-      {state !== "play" && (
-        <Animated.View style={[s.panel, state === "won" && s.won, state === "lost" && s.lost, { transform: [{ scale: panelAnim }] }]}>
-          {options ? (
-            <>
-              <Text style={s.title}>{t.settings}</Text>
-              {button(`${t.sound} ${cfg.sound ? "🔊" : "🔇"}`, () => change({ sound: !cfg.sound }), "#31507d")}
-              {button(`${t.music} ${cfg.music ? "🎵" : "🔇"}`, () => change({ music: !cfg.music }), "#31507d")}
-              {button(t.lang, () => change({ lang: { ar: "en", en: "fr", fr: "ar" }[cfg.lang] }), "#31507d")}
-              {button(t.close, () => setOptions(false))}
-            </>
-          ) : (
-            <>
-              <Text style={s.icon}>{state === "won" ? "🏆" : state === "lost" ? "💀" : "🏰"}</Text>
-              <Text style={s.title}>{state === "menu" ? "KINGDOM CLASH" : state === "won" ? t.win : t.lose}</Text>
-              {state === "won" && <Text style={s.title}>{count >= boss * 1.5 ? "⭐⭐⭐" : count >= boss * 1.2 ? "⭐⭐" : "⭐"}</Text>}
-              <Text style={s.text}>{state === "menu" ? t.tip : `${t.army}: ${count}   ⚔   ${t.boss}: ${boss}`}</Text>
-              {button(!ready ? t.load : state === "menu" ? t.play : state === "won" ? t.next : t.retry,
-                () => start(state === "menu" ? cfg.level : state === "won" ? level + 1 : level))}
-              {button(`⚙ ${t.settings}`, () => setOptions(true), "#31507d")}
-            </>
-          )}
-        </Animated.View>
+      {paused && state === "play" && (
+        <View style={s.shade}>
+          <View style={[s.card, { borderColor: "#3a5a94" }]}>
+            <View style={[s.head, { backgroundColor: "#3a5a94" }]}><Text style={s.title}>{x.pause}</Text></View>
+            <View style={s.body}>
+              {button(`▶ ${x.resume}`, () => pause(false))}
+              {button(`↻ ${x.again}`, () => start(level), "#c98a12")}
+              {button(`🏠 ${x.home}`, home, "#3a5a94")}
+              {toggles}
+            </View>
+          </View>
+        </View>
       )}
+      {(state === "won" || state === "lost") && card(state === "won" ? "#e2a82c" : "#c73642", state === "won" ? t.win : t.lose, <>
+        <Text style={s.icon}>{state === "won" ? "🏆" : "💀"}</Text>
+        {state === "won" && <Text style={s.stars}>{"★".repeat(stars)}{"☆".repeat(3 - stars)}</Text>}
+        <View style={s.row}>
+          <Text style={s.pill}>{t.army}: {count}</Text>
+          <Text style={s.pill}>{t.boss}: {boss}</Text>
+        </View>
+        {state === "won" ? button(t.next, () => start(level + 1), "#22a05f", true) : button(t.retry, () => start(level), "#22a05f", true)}
+        {button(`🏠 ${x.home}`, home, "#3a5a94")}
+      </>)}
+      {state === "menu" && screen === "main" && (
+        <View style={s.menu}>
+          <View style={{ alignItems: "center" }}>
+            <Text style={s.icon}>👑</Text>
+            <Text style={s.logo}>KINGDOM{"\n"}CLASH</Text>
+          </View>
+          <View style={s.dock}>
+            <View style={s.row}>
+              <Text style={s.pill}>🏅 {x.best}: {cfg.best}</Text>
+              <Text style={s.pill}>🏆 {x.wins}: {cfg.wins}</Text>
+            </View>
+            <View style={s.row}>
+              {button("◀", () => setPick(Math.max(1, pick - 1)), "#3a5a94")}
+              <Text style={s.title}>{t.level} {pick}</Text>
+              {button("▶", () => setPick(Math.min(cfg.level, pick + 1)), "#3a5a94")}
+            </View>
+            <Text style={s.text}>{x.color}</Text>
+            <View style={s.row}>
+              {SKINS.map(([c, need], i) => (
+                <Pressable key={c} onPress={() => cfg.level >= need && change({ skin: i })}
+                  style={[s.swatch, { backgroundColor: "#" + c.toString(16).padStart(6, "0") }, cfg.skin === i && s.chosen]}>
+                  <Text style={s.text}>{cfg.level >= need ? "" : `🔒${need}`}</Text>
+                </Pressable>
+              ))}
+            </View>
+            {button(ready ? t.play : t.load, () => start(pick), "#22a05f", true)}
+            <View style={s.row}>
+              {button(`❓ ${x.how}`, () => setScreen("how"), "#3a5a94")}
+              {button(`⚙ ${t.settings}`, () => setScreen("settings"), "#3a5a94")}
+            </View>
+          </View>
+        </View>
+      )}
+      {state === "menu" && screen !== "main" && (
+        <View style={s.shade}>
+          <View style={[s.card, { borderColor: "#3a5a94" }]}>
+            <View style={[s.head, { backgroundColor: "#3a5a94" }]}><Text style={s.title}>{screen === "how" ? x.how : t.settings}</Text></View>
+            <View style={s.body}>
+              {screen === "how" ? <Text style={s.text}>{x.help}</Text> : <>
+                {toggles}
+                {button(t.lang, () => change({ lang: { ar: "en", en: "fr", fr: "ar" }[cfg.lang] }), "#3a5a94")}
+              </>}
+              {button(t.close, () => setScreen("main"))}
+            </View>
+          </View>
+        </View>
+      )}
+      {error && <Text style={s.error}>{error}</Text>}
     </View>
   );
 }
 
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: "#91cbe0" },
-  hud: { position: "absolute", top: 40, left: 14, right: 14, flexDirection: "row", justifyContent: "space-between" },
-  stat: { color: "white", fontSize: 17, fontWeight: "900", backgroundColor: "#14243dcc", padding: 10, borderRadius: 12 },
-  won: { borderWidth: 4, borderColor: "#ffd54a" },
-  lost: { borderWidth: 4, borderColor: "#d63c45" },
-  icon: { fontSize: 56 },
+  hud: { position: "absolute", top: 36, left: 10, right: 10, flexDirection: "row", alignItems: "center", gap: 8 },
+  pill: { color: "white", fontSize: 15, fontWeight: "900", backgroundColor: "#182a4aee", paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20, borderWidth: 2, borderColor: "#e2b23c", overflow: "hidden" },
+  levelBox: { flex: 1, backgroundColor: "#182a4aee", borderRadius: 16, padding: 8, gap: 5 },
+  track: { height: 8, borderRadius: 4, backgroundColor: "#ffffff33", overflow: "hidden" },
+  fill: { height: 8, backgroundColor: "#ffd54a" },
   pop: { position: "absolute", top: "55%", alignSelf: "center", fontSize: 52, fontWeight: "900", textShadowColor: "#000", textShadowRadius: 8 },
-  panel: { position: "absolute", left: 30, right: 30, top: "20%", padding: 22, borderRadius: 20, backgroundColor: "#14243dee", alignItems: "center", gap: 14 },
-  title: { color: "#ffdf65", fontSize: 30, fontWeight: "900" },
-  text: { color: "white", fontSize: 16, fontWeight: "bold", textAlign: "center" },
-  button: { backgroundColor: "#1d8b55", paddingVertical: 14, paddingHorizontal: 34, borderRadius: 14 },
+  shade: { ...StyleSheet.absoluteFillObject, backgroundColor: "#08102099", justifyContent: "center", padding: 28 },
+  card: { borderRadius: 26, borderWidth: 4, backgroundColor: "#182a4a", overflow: "hidden" },
+  head: { paddingVertical: 14, alignItems: "center" },
+  body: { padding: 20, gap: 12, alignItems: "center" },
+  menu: { ...StyleSheet.absoluteFillObject, justifyContent: "space-between", paddingTop: 40 },
+  logo: { color: "#ffdf65", fontSize: 46, lineHeight: 50, fontWeight: "900", textAlign: "center", textShadowColor: "#182a4a", textShadowRadius: 10, textShadowOffset: { width: 0, height: 4 } },
+  dock: { backgroundColor: "#182a4af2", borderTopLeftRadius: 30, borderTopRightRadius: 30, borderTopWidth: 4, borderColor: "#e2b23c", padding: 16, gap: 10, alignItems: "center" },
+  row: { flexDirection: "row", gap: 10, alignItems: "center", justifyContent: "center", flexWrap: "wrap" },
+  swatch: { width: 48, height: 48, borderRadius: 24, borderWidth: 2, borderColor: "#ffffff55", alignItems: "center", justifyContent: "center" },
+  chosen: { borderWidth: 4, borderColor: "#ffd54a" },
+  icon: { fontSize: 50 },
+  stars: { color: "#ffd54a", fontSize: 46 },
+  title: { color: "white", fontSize: 24, fontWeight: "900", textAlign: "center" },
+  text: { color: "white", fontSize: 15, fontWeight: "bold", textAlign: "center" },
+  button: { paddingVertical: 11, paddingHorizontal: 20, borderRadius: 16, borderBottomWidth: 4, borderColor: "#00000055", alignItems: "center" },
+  big: { alignSelf: "stretch", paddingVertical: 15 },
+  pressed: { transform: [{ scale: 0.96 }] },
   error: { position: "absolute", bottom: 30, left: 16, right: 16, color: "white", backgroundColor: "#a52d35", padding: 10 },
 });

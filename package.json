@@ -6,7 +6,8 @@
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
-    "test": "node test.mjs"
+    "test": "node test.mjs",
+    "build:apk": "npx --yes eas-cli@latest build -p android --profile preview"
   },
   "dependencies": {
     "expo": "~58.1.5",
