@@ -31,6 +31,26 @@ const T = {
   fr: { play: "Jouer ▶", next: "Niveau suivant ▶", retry: "Rejouer ↻", load: "Chargement...", win: "Victoire !", lose: "Défaite", level: "Niveau", army: "Armée", boss: "Chef", tip: "Glissez, choisissez la meilleure porte et battez le chef.", settings: "Réglages", sound: "Effets sonores", music: "Musique", lang: "Langue : Français", close: "Retour" },
 };
 const FILES = { good: require("./assets/good.wav"), bad: require("./assets/bad.wav"), win: require("./assets/win.wav"), lose: require("./assets/lose.wav"), music: require("./assets/music.wav") };
+const V = {
+  ar: { need: (n) => `خاصك ${n} جنود زيادة`, extra: (n) => `+${n} فوق الزعيم` },
+  en: { need: (n) => `You needed ${n} more`, extra: (n) => `+${n} over the boss` },
+  fr: { need: (n) => `Il manquait ${n} soldats`, extra: (n) => `+${n} de plus que le chef` },
+};
+const PIECES = ["#ffd54a", "#4fd1ff", "#ff6fae", "#7dff9b", "#ffffff"];
+function Confetti({ height, width }) {
+  const a = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(Animated.timing(a, { toValue: 1, duration: 2600, useNativeDriver: true }));
+    loop.start();
+    return () => loop.stop();
+  }, []);
+  return Array.from({ length: 36 }, (_, i) => (
+    <Animated.View key={i} pointerEvents="none" style={{ position: "absolute", left: (i * 97) % width, top: -40 - ((i * 53) % 220),
+      width: 8, height: 14, backgroundColor: PIECES[i % 5],
+      transform: [{ translateY: a.interpolate({ inputRange: [0, 1], outputRange: [0, height + 300] }) },
+        { rotate: a.interpolate({ inputRange: [0, 1], outputRange: [`${i * 40}deg`, `${i * 40 + 720}deg`] }) }] }} />
+  ));
+}
 const load = () => {
   const d = { level: 1, best: 0, wins: 0, skin: 0, sound: true, music: true, lang: "ar" };
   try {
@@ -62,7 +82,7 @@ const merge = (parts) => {
 const C = (a, b, h) => new THREE.CylinderGeometry(a, b, h, 8), B = (x, y, z) => new THREE.BoxGeometry(x, y, z), S = (r) => new THREE.SphereGeometry(r, 10, 8);
 
 export default function App() {
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const [cfg, setCfg] = useState(load);
   const cfgRef = useRef(cfg);
   cfgRef.current = cfg;
@@ -76,6 +96,8 @@ export default function App() {
   const [pop, setPop] = useState(null);
   const popAnim = useRef(new Animated.Value(0)).current;
   const panelAnim = useRef(new Animated.Value(0)).current;
+  const flash = useRef(new Animated.Value(0)).current;
+  const veil = useRef(new Animated.Value(0)).current;
   const game = useRef({ state: "menu", x: 0, target: 0, dist: 0, count: 1, level: cfg.level });
   const raf = useRef(null);
   const world = useRef(null);
@@ -105,8 +127,8 @@ export default function App() {
     if (m) cfg.music ? m.play() : m.pause();
   }, [cfg]);
   useEffect(() => {
-    if (ui.state === "play") return;
-    if (ui.state !== "menu") play(ui.state === "won" ? "win" : "lose");
+    if (ui.state === "finish") play(game.current.result === "won" ? "win" : "lose");
+    if (ui.state === "play" || ui.state === "finish" || ui.state === "march") return;
     if (ui.state === "won") {
       change({ level: Math.max(cfg.level, ui.level + 1), wins: cfg.wins + 1, best: Math.max(cfg.best, ui.count) });
       setPick(ui.level + 1);
@@ -117,6 +139,7 @@ export default function App() {
 
   const start = (level) => {
     if (!world.current) return;
+    Animated.timing(veil, { toValue: 0, duration: 350, useNativeDriver: true }).start();
     pause(false); setPop(null); setScreen("main");
     Object.assign(game.current, { state: "play", x: 0, target: 0, dist: 0, count: 1, level, data: makeLevel(level) });
     world.current.build(game.current.data);
@@ -124,6 +147,7 @@ export default function App() {
   };
 
   const home = () => {
+    veil.stopAnimation(); veil.setValue(0);
     pause(false); setPop(null); setScreen("main");
     Object.assign(game.current, { state: "menu", x: 0, target: 0, dist: 0, count: 1, data: null });
     world.current?.clear();
@@ -189,26 +213,37 @@ export default function App() {
         return m;
       };
       const vmat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, metalness: 0.15 });
-      const body = (color) => merge([
-        [C(0.2, 0.17, 0.46), color, 0, 0.68, 0], [C(0.18, 0.18, 0.08), 0x4a2f1b, 0, 0.47, 0],
-        [S(0.14), 0xe8b48a, 0, 1.04, 0], [C(0.07, 0.17, 0.16), 0xc9d1d9, 0, 1.17, 0], [B(0.05, 0.1, 0.2), color, 0, 1.28, 0],
-        [B(0.09, 0.42, 0.1), color, -0.26, 0.66, 0], [B(0.09, 0.42, 0.1), color, 0.26, 0.66, 0],
-        [C(0.21, 0.21, 0.06), 0xb9c2cc, -0.32, 0.66, -0.08, Math.PI / 2], [S(0.06), 0xe2b23c, -0.32, 0.66, -0.13],
-        [C(0.025, 0.025, 1.3), 0x7a4a24, 0.33, 0.85, -0.05], [C(0, 0.07, 0.22), 0xdfe6ee, 0.33, 1.6, -0.05],
-        [B(0.36, 0.56, 0.04), 0xc22f3d, 0, 0.64, 0.21, -0.15], [S(0.075), 0xffd54a, 0, 1.36, 0.08],
-        [S(0.09), 0xe2b23c, -0.24, 0.9, 0], [S(0.09), 0xe2b23c, 0.24, 0.9, 0],
-      ]);
-      const leg = merge([[B(0.11, 0.4, 0.12), 0x3b3f4a, 0, -0.2, 0], [B(0.13, 0.1, 0.2), 0x241810, 0, -0.4, -0.03]]);
-      const blue = body(0x2463c9), red = body(0xa5222c);
-      const soldier = (geo) => {
-        const s = new THREE.Group();
-        s.add(new THREE.Mesh(geo, vmat));
-        s.userData.legs = [-0.09, 0.09].map((x) => {
-          const l = new THREE.Mesh(leg, vmat);
-          l.position.set(x, 0.45, 0);
-          s.add(l);
-          return l;
-        });
+      const P = (r, h) => new THREE.CapsuleGeometry(r, h, 3, 8);
+      const SKIN = 0xe0a882, STEEL = 0xaeb8c4, GOLD = 0xd9a93a, LEATHER = 0x5a3820;
+      const kits = {};
+      const kit = (color) => (kits[color] ??= {
+        body: merge([
+          [C(0.19, 0.14, 0.34), color, 0, 0.8, 0], [C(0.15, 0.2, 0.16), color, 0, 0.56, 0], [C(0.155, 0.155, 0.06), LEATHER, 0, 0.64, 0],
+          [B(0.22, 0.22, 0.05), STEEL, 0, 0.83, -0.15], [B(0.05, 0.05, 0.02), GOLD, 0, 0.64, -0.16], [C(0.055, 0.065, 0.08), SKIN, 0, 1.0, 0],
+          [S(0.125), SKIN, 0, 1.13, 0], [S(0.085), 0x4a2c1a, 0, 1.07, -0.05], [B(0.03, 0.05, 0.04), SKIN, 0, 1.12, -0.125],
+          [S(0.018), 0x1a1410, -0.045, 1.155, -0.113], [S(0.018), 0x1a1410, 0.045, 1.155, -0.113],
+          [new THREE.SphereGeometry(0.142, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), STEEL, 0, 1.17, 0], [C(0.147, 0.147, 0.035), GOLD, 0, 1.175, 0],
+          [B(0.035, 0.09, 0.2), color, 0, 1.33, 0.02], [S(0.095), STEEL, -0.22, 0.93, 0], [S(0.095), STEEL, 0.22, 0.93, 0],
+          [B(0.34, 0.6, 0.035), 0x8e1f2c, 0, 0.66, 0.2, -0.16],
+        ]),
+        left: merge([[P(0.055, 0.16), color, 0, -0.11, 0], [P(0.045, 0.14), SKIN, 0, -0.31, -0.02], [S(0.05), LEATHER, 0, -0.43, -0.03],
+          [C(0.19, 0.19, 0.045), color, -0.08, -0.28, -0.05, Math.PI / 2], [S(0.055), GOLD, -0.08, -0.28, -0.085]]),
+        right: merge([[P(0.055, 0.16), color, 0, -0.11, 0], [P(0.045, 0.14), SKIN, 0, -0.31, -0.02], [S(0.05), LEATHER, 0, -0.43, -0.03],
+          [C(0.022, 0.022, 1.3), 0x7a4a24, 0.05, -0.1, -0.08], [C(0, 0.065, 0.22), 0xe6edf5, 0.05, 0.66, -0.08]]),
+      });
+      const leg = merge([[P(0.07, 0.16), 0x3b3f4a, 0, -0.14, 0], [P(0.057, 0.14), 0x32363f, 0, -0.35, 0],
+        [C(0.075, 0.07, 0.2), LEATHER, 0, -0.44, 0], [B(0.13, 0.08, 0.22), 0x241810, 0, -0.52, -0.04]]);
+      const soldier = (color) => {
+        const s = new THREE.Group(), k = kit(color);
+        const part = (geo, x, y) => {
+          const m = new THREE.Mesh(geo, vmat);
+          m.position.set(x, y, 0);
+          s.add(m);
+          return m;
+        };
+        part(k.body, 0, 0);
+        s.userData.arms = [part(k.left, -0.26, 0.93), part(k.right, 0.26, 0.93)];
+        s.userData.legs = [part(leg, -0.09, 0.56), part(leg, 0.09, 0.56)];
         return s;
       };
 
@@ -245,7 +280,7 @@ export default function App() {
       }
 
       const troops = Array.from({ length: MAX_TROOPS }, () => {
-        const s = soldier(blue);
+        const s = soldier(0x2463c9);
         scene.add(s);
         return s;
       });
@@ -311,12 +346,22 @@ export default function App() {
         level.add(line);
         objects.push({ group: line, at: data.end - 2 });
         const castle = new THREE.Group();
-        mesh(castle, box, 0xaeb5c2, [0, 1.5, -3], [7, 3, 1.4]);
+        for (const side of [-1, 1]) mesh(castle, box, 0xaeb5c2, [side * 2.65, 1.5, -3], [1.7, 3, 1.4]);
+        mesh(castle, box, 0xaeb5c2, [0, 2.85, -3], [3.6, 0.5, 1.4]);
+        const doors = [-1, 1].map((side) => {
+          const pivot = new THREE.Group();
+          pivot.position.set(side * 1.8, 0, -2.4);
+          mesh(pivot, box, 0x6e4322, [-side * 0.9, 1.25, 0], [1.76, 2.7, 0.14]);
+          for (const y of [0.6, 1.9]) mesh(pivot, box, 0x3a3f4b, [-side * 0.9, y, 0.09], [1.76, 0.14, 0.05]);
+          mesh(pivot, ball, 0xe2b23c, [-side * 1.55, 1.25, 0.14], [0.1, 0.1, 0.1]);
+          castle.add(pivot);
+          return pivot;
+        });
         for (const side of [-1, 1]) {
           mesh(castle, box, 0x858b9a, [side * 3.2, 2.2, -3], [1.4, 4.4, 1.5]);
           mesh(castle, cone, 0x9e3e38, [side * 3.2, 5.1, -3], [1.1, 1.4, 1.1]).rotation.y = Math.PI / 4;
         }
-        const enemy = soldier(red);
+        const enemy = soldier(0xa5222c);
         enemy.scale.setScalar(2.6);
         enemy.rotation.y = Math.PI;
         castle.add(enemy);
@@ -327,15 +372,28 @@ export default function App() {
         level.add(castle);
         objects.push({ group: castle, at: data.end });
         world.current.enemy = enemy;
+        world.current.doors = doors;
       };
       const clear = () => { scene.remove(level); objects = []; fading = []; };
       const skin = (i) => {
-        const geo = body(SKINS[i][0]);
-        troops.forEach((t) => { t.children[0].geometry = geo; });
+        const k = kit(SKINS[i][0]);
+        troops.forEach((t) => {
+          t.children[0].geometry = k.body;
+          t.userData.arms[0].geometry = k.left;
+          t.userData.arms[1].geometry = k.right;
+        });
       };
       world.current = { build, clear, skin, renderer };
       skin(cfgRef.current.skin);
       if (game.current.data) build(game.current.data);
+
+      const finish = (won) => {
+        const g = game.current;
+        g.state = "finish"; g.result = won ? "won" : "lost"; g.time = 0; g.atGate = g.dist >= g.data.end - 2;
+        setPop(null);
+        flash.setValue(0);
+        Animated.spring(flash, { toValue: 1, friction: 4, useNativeDriver: true }).start();
+      };
 
       let last = Date.now();
       const frame = () => {         const g = game.current, now = Date.now(), dt = pausedRef.current ? 0 : Math.min((now - last) / 1000, 0.05);
@@ -357,23 +415,51 @@ export default function App() {
               setPop({ text: gate.t + gate.v, good });
               popAnim.setValue(0);
               Animated.timing(popAnim, { toValue: 1, duration: 800, useNativeDriver: true }).start();
-              if (g.count === 0) g.state = "lost";
+              if (g.count === 0) finish(false);
             }
           }
-          if (g.state === "play" && g.dist >= g.data.end - 2) {
-            g.state = g.count >= g.data.boss ? "won" : "lost";
-            if (g.state === "won") world.current.enemy.visible = false;
-          }
+          if (g.state === "play" && g.dist >= g.data.end - 2) finish(g.count >= g.data.boss);
           if (g.state !== "play" || Math.floor(before) !== Math.floor(g.dist)) sync();
         }
+        if (!pausedRef.current) g.time = (g.time ?? 0) + dt;
+        const moveScenery = () => scenery.forEach((s) => { s.position.z += SPEED * dt; if (s.position.z > 14) s.position.z -= 96; });
+        if (g.state === "finish" && g.time > 2.2) { g.state = g.result; sync(); }
+        if (g.state === "march" && g.time > 0.7) {
+          g.dist += SPEED * dt;
+          moveScenery();
+          g.x += (0 - g.x) * Math.min(1, dt * 8);
+          if (g.time > 1.9) start(g.level + 1);
+        }
+        const ended = g.state === "finish" || g.state === "won" || g.state === "lost";
+        const won = ended && g.result === "won", lost = ended && g.result === "lost";
+        const { enemy, doors } = world.current;
+        if (enemy && g.data) {
+          const fall = won && g.atGate ? Math.min(1, Math.max(0, g.time - 0.3) * 2) : g.state === "march" ? 1 : 0;
+          enemy.rotation.x = fall * 1.5;
+          enemy.position.y = lost ? Math.abs(Math.sin(g.time * 6)) * 0.5 : 0;
+          enemy.visible = !(g.state === "march" || (won && g.time > 1.3));
+          const open = g.state === "march" ? Math.min(1, g.time / 0.7) : 0;
+          doors[0].rotation.y = open * 1.8;
+          doors[1].rotation.y = -open * 1.8;
+        }
+        // الكاميرا كتقرب فالنهاية وكتتهز إلا خسرتي
+        const k = Math.min(1, dt * 3), shake = lost && g.time < 0.6 ? Math.sin(g.time * 60) * 0.25 * (0.6 - g.time) : 0;
+        camera.position.x = shake;
+        camera.position.y += ((ended && g.atGate ? 7 : 9) - camera.position.y) * k;
+        camera.position.z += ((ended && g.atGate ? 13.5 : 15) - camera.position.z) * k;
         objects.forEach((o) => { o.group.position.z = START_Z - (o.at - g.dist); });
         troops.forEach((s, i) => {
           s.visible = i < g.count;
-          const r = 0.27 * Math.sqrt(i), a = i * 2.4; // تشكيلة دائرية
-          const step = g.state === "play" ? Math.sin(now / 90 + i) : 0;
+          const r = 0.27 * Math.sqrt(i) * (g.state === "march" ? 0.75 : 1), a = i * 2.4; // تشكيلة دائرية
+          const walking = g.state === "play" || (g.state === "march" && g.time > 0.7);
+          const step = walking ? Math.sin(now / 90 + i) : 0;
+          const cheer = won ? Math.abs(Math.sin(g.time * 7 + i)) : 0;
+          s.userData.arms[0].rotation.x = won ? 2.6 : -step * 0.6;
+          s.userData.arms[1].rotation.x = won ? 2.4 + cheer * 0.4 : step * 0.25;
+          s.rotation.x = lost ? Math.min(1.5, Math.max(0, g.time - 0.3 - (i % 8) * 0.06) * 4) : 0;
           s.userData.legs[0].rotation.x = step * 0.7;
           s.userData.legs[1].rotation.x = -step * 0.7;
-          s.position.set(g.x + Math.cos(a) * r, g.state === "play" ? Math.abs(Math.sin(now / 90 + i)) * 0.07 : 0,
+          s.position.set(g.x + Math.cos(a) * r, won ? cheer * 0.35 : Math.abs(step) * 0.07,
             START_Z + Math.sin(a) * r);
         });
         fading.forEach((f) => {
@@ -386,8 +472,10 @@ export default function App() {
         burst += dt;
         bits.forEach((b, i) => {
           const a = i * 2.4, v = 2 + (i % 5);
-          b.visible = burst < 0.8;
-          b.position.set(burstX + Math.cos(a) * v * burst, 1.3 + Math.sin(a) * v * burst - 6 * burst * burst, START_Z);
+          const n = i % 3, p = won ? (g.time + n * 0.3) % 0.9 : burst;
+          b.visible = won || burst < 0.8;
+          b.position.set((won ? (n - 1) * 2.4 : burstX) + Math.cos(a) * v * p,
+            (won ? 3.5 + (n % 2) : 1.3) + Math.sin(a) * v * p - 6 * p * p, won ? 2 : START_Z);
           b.rotation.set(burst * 8, a, 0);
         });
         renderer.render(scene, camera);
@@ -409,6 +497,13 @@ export default function App() {
     world.current?.renderer.dispose();
   }, []);
 
+  const next = () => {
+    if (game.current.state !== "won") return;
+    Object.assign(game.current, { state: "march", time: 0 });
+    Animated.sequence([Animated.delay(1550), Animated.timing(veil, { toValue: 1, duration: 300, useNativeDriver: true })]).start();
+    sync();
+  };
+
   const { state, count, level, boss, progress } = ui;
   const t = T[cfg.lang];
   const x = X[cfg.lang];
@@ -421,14 +516,6 @@ export default function App() {
     <View style={s.row}>
       {button(cfg.sound ? "🔊" : "🔇", () => change({ sound: !cfg.sound }), "#3a5a94")}
       {button(cfg.music ? "🎵" : "🔕", () => change({ music: !cfg.music }), "#3a5a94")}
-    </View>
-  );
-  const card = (color, title, children) => (
-    <View style={s.shade}>
-      <Animated.View style={[s.card, { borderColor: color, transform: [{ scale: panelAnim }] }]}>
-        <View style={[s.head, { backgroundColor: color }]}><Text style={s.title}>{title}</Text></View>
-        <View style={s.body}>{children}</View>
-      </Animated.View>
     </View>
   );
   const stars = count >= boss * 1.5 ? 3 : count >= boss * 1.2 ? 2 : 1;
@@ -468,16 +555,49 @@ export default function App() {
           </View>
         </View>
       )}
-      {(state === "won" || state === "lost") && card(state === "won" ? "#e2a82c" : "#c73642", state === "won" ? t.win : t.lose, <>
-        <Text style={s.icon}>{state === "won" ? "🏆" : "💀"}</Text>
-        {state === "won" && <Text style={s.stars}>{"★".repeat(stars)}{"☆".repeat(3 - stars)}</Text>}
-        <View style={s.row}>
-          <Text style={s.pill}>{t.army}: {count}</Text>
-          <Text style={s.pill}>{t.boss}: {boss}</Text>
+      {state === "finish" && (
+        <View style={[StyleSheet.absoluteFill, s.center]} pointerEvents="none">
+          <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: game.current.result === "won" ? "#ffd54a" : "#c73642",
+            opacity: flash.interpolate({ inputRange: [0, 0.3, 1], outputRange: [0, 0.45, 0.12], extrapolate: "clamp" }) }]} />
+          <Animated.Text style={[s.stamp, { color: game.current.result === "won" ? "#ffe680" : "#ff8a8a", transform: [{ scale: flash }] }]}>
+            {game.current.result === "won" ? t.win : t.lose}
+          </Animated.Text>
         </View>
-        {state === "won" ? button(t.next, () => start(level + 1), "#22a05f", true) : button(t.retry, () => start(level), "#22a05f", true)}
-        {button(`🏠 ${x.home}`, home, "#3a5a94")}
-      </>)}
+      )}
+      {(state === "won" || state === "lost") && (
+        <View style={s.shade}>
+          {state === "won" && <Confetti width={width} height={height} />}
+          <Animated.View style={[s.card, { borderColor: state === "won" ? "#ffcf4a" : "#e04b58", opacity: panelAnim,
+            transform: [{ translateY: panelAnim.interpolate({ inputRange: [0, 1], outputRange: [120, 0] }) }] }]}>
+            <View style={[s.head, { backgroundColor: state === "won" ? "#e2a82c" : "#c73642" }]}>
+              <Text style={s.icon}>{state === "won" ? "🏆" : "💔"}</Text>
+              <Text style={s.stamp2}>{state === "won" ? t.win : t.lose}</Text>
+              <Text style={s.text}>{t.level} {level}</Text>
+            </View>
+            <View style={s.body}>
+              {state === "won" && (
+                <View style={s.row}>
+                  {[1, 2, 3].map((n) => (
+                    <Animated.Text key={n} style={[s.stars, n === 2 && { fontSize: 62 }, n > stars && { color: "#ffffff30" },
+                      { transform: [{ scale: panelAnim.interpolate({ inputRange: [0, 0.3 * n, 1], outputRange: [0, 0.2, 1] }) }] }]}>★</Animated.Text>
+                  ))}
+                </View>
+              )}
+              <View style={s.versus}>
+                <View style={s.stat}><Text style={s.text}>⚔ {t.army}</Text><Text style={s.num}>{count}</Text></View>
+                <Text style={s.title}>VS</Text>
+                <View style={s.stat}><Text style={s.text}>👑 {t.boss}</Text><Text style={s.num}>{boss}</Text></View>
+              </View>
+              <View style={[s.track, { alignSelf: "stretch" }]}>
+                <View style={[s.fill, { width: `${Math.min(100, (count / Math.max(1, boss)) * 100)}%`, backgroundColor: state === "won" ? "#3ddc84" : "#ff6b6b" }]} />
+              </View>
+              <Text style={s.text}>{state === "won" ? V[cfg.lang].extra(count - boss) : V[cfg.lang].need(Math.max(1, boss - count))}</Text>
+              {state === "won" ? button(t.next, next, "#22a05f", true) : button(t.retry, () => start(level), "#22a05f", true)}
+              {button(`🏠 ${x.home}`, home, "#3a5a94")}
+            </View>
+          </Animated.View>
+        </View>
+      )}
       {state === "menu" && screen === "main" && (
         <View style={s.menu}>
           <View style={{ alignItems: "center" }}>
@@ -525,6 +645,7 @@ export default function App() {
           </View>
         </View>
       )}
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: "#081020", opacity: veil }]} />
       {error && <Text style={s.error}>{error}</Text>}
     </View>
   );
@@ -555,5 +676,11 @@ const s = StyleSheet.create({
   button: { paddingVertical: 11, paddingHorizontal: 20, borderRadius: 16, borderBottomWidth: 4, borderColor: "#00000055", alignItems: "center" },
   big: { alignSelf: "stretch", paddingVertical: 15 },
   pressed: { transform: [{ scale: 0.96 }] },
+  center: { alignItems: "center", justifyContent: "center" },
+  stamp: { fontSize: 58, fontWeight: "900", textShadowColor: "#000", textShadowRadius: 12 },
+  stamp2: { color: "white", fontSize: 34, fontWeight: "900" },
+  versus: { flexDirection: "row", alignItems: "center", alignSelf: "stretch", gap: 10 },
+  stat: { flex: 1, alignItems: "center", backgroundColor: "#ffffff14", borderRadius: 16, padding: 10 },
+  num: { color: "#ffd54a", fontSize: 30, fontWeight: "900" },
   error: { position: "absolute", bottom: 30, left: 16, right: 16, color: "white", backgroundColor: "#a52d35", padding: 10 },
 });
