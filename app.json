@@ -18,6 +18,16 @@
       "eas": {
         "projectId": "73789292-f6e2-4faa-9c95-60a338543c9b"
       }
-    }
+    },
+    "plugins": [
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "extraProguardRules": "-keep class expo.modules.gl.** { *; }"
+          }
+        }
+      ]
+    ]
   }
 }
