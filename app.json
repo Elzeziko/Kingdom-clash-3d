@@ -9,7 +9,15 @@
     "android": {
       "package": "com.kingdomclash.game",
       "versionCode": 2,
-      "adaptiveIcon": { "foregroundImage": "./assets/icon.png", "backgroundColor": "#14243d" }
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.png",
+        "backgroundColor": "#14243d"
+      }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "73789292-f6e2-4faa-9c95-60a338543c9b"
+      }
     }
   }
 }
