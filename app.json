@@ -2,13 +2,13 @@
   "expo": {
     "name": "Kingdom Clash 3D",
     "slug": "kingdom-clash-3d",
-    "version": "3.0.0",
+    "version": "4.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "icon": "./assets/icon.png",
     "android": {
       "package": "com.kingdomclash.game",
-      "versionCode": 5,
+      "versionCode": 6,
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon.png",
         "backgroundColor": "#14243d"

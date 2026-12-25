@@ -15,10 +15,16 @@ const SEG = {
 };
 const DIGITS = ["abcdef", "bc", "abged", "abgcd", "fgbc", "afgcd", "afgedc", "abc", "abcdefg", "abcdfg"];
 const SIGNS = {
-  "+": [SEG.g, [0, 0, .09, .34]], "-": [SEG.g],
+  "+": [SEG.g, [0, 0, .09, .34]], "-": [SEG.g], "÷": [SEG.g, [0, .2, .1, .1], [0, -.2, .1, .1]],
   "×": [[0, 0, .45, .09, Math.PI / 4], [0, 0, .45, .09, -Math.PI / 4]],
 };
 
+// أجواء المراحل: السما، الأرض، الطريق، الشمس
+const THEMES = [
+  [0x7fd0f5, 0x6fbf4a, 0xd9bf8f, 0xfff4d6], [0xff9e6d, 0x9a8f3c, 0xc9906a, 0xffb36b],
+  [0x1b2350, 0x2c5a55, 0x6d6f95, 0x9db4ff], [0xcfe6f5, 0xf1f6fb, 0xaab9c9, 0xffffff],
+  [0xf6d79a, 0xe0b66a, 0xc08a55, 0xfff0c0],
+];
 const SKINS = [[0x2463c9, 1], [0x1f9d62, 3], [0x7b3fc4, 5], [0xe08a1e, 8]]; // [اللون, المرحلة اللي كيتحل فيها]
 const X = {
   ar: { how: "كيفاش تلعب", help: "اسحب بصبعك يمين ويسار.\nالبوابة الخضرا كتزيد الجيش والحمرا كتنقصو.\nوصل للقلعة بجيش قد الزعيم أو كثر.", color: "لون الجيش", best: "أحسن جيش", wins: "انتصارات", pause: "توقفنا", resume: "كمل", again: "عاود من الأول", home: "الرئيسية" },
@@ -204,7 +210,7 @@ export default function App() {
       const box = new THREE.BoxGeometry(1, 1, 1), ball = new THREE.SphereGeometry(1, 10, 8),
         tube = new THREE.CylinderGeometry(0.8, 1, 1, 8), cone = new THREE.ConeGeometry(1, 1, 4);
       const mats = {};
-      const mat = (color, extra) => (mats[color + (extra ? "t" : "")] ??= new THREE.MeshLambertMaterial({ color, ...extra }));
+      const mat = (color, extra) => (mats[color + (extra ? "t" : "")] ??= new THREE.MeshToonMaterial({ color, ...extra }));
       const mesh = (parent, geo, color, [x, y, z], [sx, sy, sz], extra) => {
         const m = new THREE.Mesh(geo, mat(color, extra));
         m.position.set(x, y, z);
@@ -212,7 +218,7 @@ export default function App() {
         parent.add(m);
         return m;
       };
-      const vmat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, metalness: 0.15 });
+      const vmat = new THREE.MeshToonMaterial({ vertexColors: true });
       const P = (r, h) => new THREE.CapsuleGeometry(r, h, 3, 8);
       const SKIN = 0xe0a882, STEEL = 0xaeb8c4, GOLD = 0xd9a93a, LEATHER = 0x5a3820;
       const kits = {};
@@ -247,8 +253,8 @@ export default function App() {
         return s;
       };
 
-      mesh(scene, box, 0x6aa84f, [0, -0.4, -42], [40, 0.3, 130]);
-      mesh(scene, box, 0xb9a58a, [0, -0.2, -42], [6.4, 0.12, 130]);
+      const ground = mesh(scene, box, 0x6aa84f, [0, -0.4, -42], [40, 0.3, 130]);
+      const road = mesh(scene, box, 0xb9a58a, [0, -0.2, -42], [6.4, 0.12, 130]);
       for (const side of [-1, 1]) {
         mesh(scene, box, 0x3fa7d6, [side * 10.5, -0.23, -42], [3, 0.04, 130]);
         mesh(scene, box, 0xd8c48f, [side * 4, -0.23, -42], [0.8, 0.04, 130]);
@@ -270,7 +276,7 @@ export default function App() {
       };
       for (let i = 0; i < 24; i++) {
         const z = -i * 4;
-        put(stones, 0, 0, z);
+        if (i % 2) put(stones, 0, -0.01, z);
         for (const side of [-1, 1]) {
           put(curb, side * 3.35, -0.1, z);
           put(i % 2 ? pine : oak, side * (5.6 + (i % 3)), -0.25, z, 0.8 + (i % 4) * 0.12);
@@ -284,6 +290,17 @@ export default function App() {
         scene.add(s);
         return s;
       });
+      const disc = new THREE.CircleGeometry(0.24, 10).rotateX(-Math.PI / 2);
+      const shade = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.25, depthWrite: false });
+      troops.forEach((s) => { const d = new THREE.Mesh(disc, shade); d.position.y = -0.11; s.add(d); });
+      const theme = (n) => {
+        const [sky, grass, way, light] = THEMES[(n - 1) % THEMES.length];
+        scene.background.set(sky);
+        scene.fog.color.set(sky);
+        ground.material = mat(grass);
+        road.material = mat(way);
+        sun.color.set(light);
+      };
       const bits = Array.from({ length: 30 }, () => mesh(scene, box, 0xffd54a, [0, -5, 0], [0.16, 0.16, 0.16]));
       let burst = 9, burstX = 0, fading = [];
 
@@ -298,6 +315,7 @@ export default function App() {
       let level = new THREE.Group(), objects = [];
       scene.add(level);
       const build = (data) => {
+        theme(game.current.level);
         scene.remove(level);
         level = new THREE.Group();
         scene.add(level);
@@ -305,7 +323,7 @@ export default function App() {
         data.rows.forEach((row) => {
           const group = new THREE.Group();
           [["left", -1.6], ["right", 1.6]].forEach(([side, x]) => {
-            const gate = row[side], color = gate.t === "-" ? 0xd63c45 : 0x1f9d62;
+            const gate = row[side], color = gate.t === "-" || gate.t === "÷" ? 0xff3d6e : 0x19c3ff;
             const panel = new THREE.Group();
             panel.position.x = x;
             const glass = mesh(panel, box, color, [0, 1.35, 0], [2.7, 2.1, 0.08]);
@@ -330,6 +348,34 @@ export default function App() {
           objects.push({ group, at: row.at, row });
         });
         fading = [];
+        data.traps.forEach((trap) => {
+          const group = new THREE.Group();
+          if (trap.kind === "saw") {
+            const blade = new THREE.Group();
+            blade.position.y = 0.55;
+            mesh(blade, tube, 0xc9d3e0, [0, 0, 0], [0.75, 0.16, 0.75]).rotation.x = Math.PI / 2;
+            for (let i = 0; i < 8; i++) {
+              const a = (i * Math.PI) / 4;
+              mesh(blade, cone, 0xff3d6e, [Math.cos(a) * 0.82, Math.sin(a) * 0.82, 0], [0.18, 0.36, 0.12]).rotation.z = a - Math.PI / 2;
+            }
+            mesh(blade, ball, 0x2a3148, [0, 0, 0], [0.2, 0.2, 0.2]);
+            group.add(blade);
+            mesh(group, box, 0x2a3148, [0, -0.12, 0], [5.4, 0.05, 0.25]);
+          } else {
+            for (let i = 0; i < Math.min(6, trap.n); i++) {
+              const foe = soldier(0xa5222c);
+              foe.rotation.y = Math.PI;
+              foe.position.set(trap.x + ((i % 3) - 1) * 0.42, 0, -Math.floor(i / 3) * 0.5);
+              group.add(foe);
+            }
+            const tag = new THREE.Group();
+            tag.position.set(trap.x, 2.1, 0);
+            label(tag, "-" + trap.n);
+            group.add(tag);
+          }
+          level.add(group);
+          objects.push({ group, at: trap.at, trap });
+        });
         const line = new THREE.Group();
         for (let i = 0; i < 16; i++)
           for (let j = 0; j < 3; j++) mesh(line, box, (i + j) % 2 ? 0x111111 : 0xffffff, [-3 + i * 0.4, -0.11, j * 0.4], [0.4, 0.04, 0.4]);
@@ -400,10 +446,29 @@ export default function App() {
         last = now;
         if (g.state === "play" && !pausedRef.current) {
           const before = g.dist;
-          g.dist += SPEED * dt;
+          const speed = g.data.speed;
+          g.dist += speed * dt;
           g.x += (g.target - g.x) * Math.min(1, dt * 12);
-          scenery.forEach((s) => { s.position.z += SPEED * dt; if (s.position.z > 14) s.position.z -= 96; });
+          scenery.forEach((s) => { s.position.z += speed * dt; if (s.position.z > 14) s.position.z -= 96; });
           for (const o of objects) {
+            const trap = o.trap;
+            if (trap && !o.done && before < trap.at && g.dist >= trap.at) {
+              const saw = trap.kind === "saw";
+              const hitX = saw ? o.group.children[0].position.x : trap.x;
+              if (Math.abs(g.x - hitX) < (saw ? 1.1 : 1.3)) {
+                const lose = saw ? Math.ceil(g.count * 0.3) : trap.n;
+                g.count = Math.max(0, g.count - lose);
+                o.done = true;
+                if (!saw) o.group.visible = false;
+                burst = 0; burstX = g.x;
+                play("bad");
+                setPop({ text: "-" + lose, good: false });
+                popAnim.setValue(0);
+                Animated.timing(popAnim, { toValue: 1, duration: 800, useNativeDriver: true }).start();
+                sync();
+                if (g.count === 0) finish(false);
+              }
+            }
             if (o.row && before < o.at && g.dist >= o.at) {
               const side = g.x < 0 ? 0 : 1, gate = side ? o.row.right : o.row.left;
               const old = g.count;
@@ -447,7 +512,14 @@ export default function App() {
         camera.position.x = shake;
         camera.position.y += ((ended && g.atGate ? 7 : 9) - camera.position.y) * k;
         camera.position.z += ((ended && g.atGate ? 13.5 : 15) - camera.position.z) * k;
-        objects.forEach((o) => { o.group.position.z = START_Z - (o.at - g.dist); });
+        objects.forEach((o) => {
+          o.group.position.z = START_Z - (o.at - g.dist);
+          if (o.trap?.kind === "saw") {
+            const blade = o.group.children[0];
+            blade.position.x = Math.sin((now / 1000) * o.trap.speed + o.trap.phase) * 1.9;
+            blade.rotation.z -= dt * 9;
+          }
+        });
         troops.forEach((s, i) => {
           s.visible = i < g.count;
           const r = 0.27 * Math.sqrt(i) * (g.state === "march" ? 0.75 : 1), a = i * 2.4; // تشكيلة دائرية
@@ -654,18 +726,18 @@ export default function App() {
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: "#91cbe0" },
   hud: { position: "absolute", top: 36, left: 10, right: 10, flexDirection: "row", alignItems: "center", gap: 8 },
-  pill: { color: "white", fontSize: 15, fontWeight: "900", backgroundColor: "#182a4aee", paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20, borderWidth: 2, borderColor: "#e2b23c", overflow: "hidden" },
+  pill: { color: "white", fontSize: 15, fontWeight: "900", backgroundColor: "#101a33cc", paddingHorizontal: 12, paddingVertical: 8, borderRadius: 14, borderWidth: 1, borderColor: "#ffffff40", overflow: "hidden" },
   levelBox: { flex: 1, backgroundColor: "#182a4aee", borderRadius: 16, padding: 8, gap: 5 },
   track: { height: 8, borderRadius: 4, backgroundColor: "#ffffff33", overflow: "hidden" },
   fill: { height: 8, backgroundColor: "#ffd54a" },
   pop: { position: "absolute", top: "55%", alignSelf: "center", fontSize: 52, fontWeight: "900", textShadowColor: "#000", textShadowRadius: 8 },
   shade: { ...StyleSheet.absoluteFillObject, backgroundColor: "#08102099", justifyContent: "center", padding: 28 },
-  card: { borderRadius: 26, borderWidth: 4, backgroundColor: "#182a4a", overflow: "hidden" },
+  card: { borderRadius: 32, borderWidth: 2, backgroundColor: "#111a33f5", elevation: 16, overflow: "hidden" },
   head: { paddingVertical: 14, alignItems: "center" },
   body: { padding: 20, gap: 12, alignItems: "center" },
   menu: { ...StyleSheet.absoluteFillObject, justifyContent: "space-between", paddingTop: 40 },
   logo: { color: "#ffdf65", fontSize: 46, lineHeight: 50, fontWeight: "900", textAlign: "center", textShadowColor: "#182a4a", textShadowRadius: 10, textShadowOffset: { width: 0, height: 4 } },
-  dock: { backgroundColor: "#182a4af2", borderTopLeftRadius: 30, borderTopRightRadius: 30, borderTopWidth: 4, borderColor: "#e2b23c", padding: 16, gap: 10, alignItems: "center" },
+  dock: { backgroundColor: "#111a33e6", borderTopLeftRadius: 36, borderTopRightRadius: 36, borderTopWidth: 1, borderColor: "#ffffff30", padding: 16, gap: 10, alignItems: "center" },
   row: { flexDirection: "row", gap: 10, alignItems: "center", justifyContent: "center", flexWrap: "wrap" },
   swatch: { width: 48, height: 48, borderRadius: 24, borderWidth: 2, borderColor: "#ffffff55", alignItems: "center", justifyContent: "center" },
   chosen: { borderWidth: 4, borderColor: "#ffd54a" },
@@ -673,7 +745,7 @@ const s = StyleSheet.create({
   stars: { color: "#ffd54a", fontSize: 46 },
   title: { color: "white", fontSize: 24, fontWeight: "900", textAlign: "center" },
   text: { color: "white", fontSize: 15, fontWeight: "bold", textAlign: "center" },
-  button: { paddingVertical: 11, paddingHorizontal: 20, borderRadius: 16, borderBottomWidth: 4, borderColor: "#00000055", alignItems: "center" },
+  button: { paddingVertical: 12, paddingHorizontal: 22, borderRadius: 30, elevation: 4, borderBottomWidth: 4, borderColor: "#00000055", alignItems: "center" },
   big: { alignSelf: "stretch", paddingVertical: 15 },
   pressed: { transform: [{ scale: 0.96 }] },
   center: { alignItems: "center", justifyContent: "center" },
